@@ -1,0 +1,1 @@
+{"background_color":"#262b2f","description":"アニメ制作向けに、秒とコマ数で計れるストップウォッチ。フレームレートは24／30／60fps。","display":"standalone","icons":[{"purpose":"any","sizes":"any","src":"icon.svg","type":"image/svg+xml"}],"lang":"ja","name":"アニメ用ストップウォッチ","orientation":"portrait","scope":".","short_name":"ストップウォッチ","start_url":".","theme_color":"#262b2f"}

@@ -1,0 +1,1167 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icon.svg" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#262b2f" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="ストップウォッチ" />
+    <meta name="description" content="アニメ制作向けに、秒とコマ数で計れるストップウォッチ。フレームレートは24／30／60fps。" />
+    <title>アニメ用ストップウォッチ</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/dseg@0.46.0/css/dseg.css" />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+    </style>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #dfe3e6;
+        --panel: #f4f6f7;
+        --panel-border: #c3ccd1;
+        --text: #1c2429;
+        --muted: #5b6a72;
+        --accent: #0b6e99;
+        --device: #262b2f;
+        --device-edge: #171b1e;
+        --device-text: #e8ecee;
+        --device-muted: #9aa7ad;
+        --lcd: #c9dcb4;
+        --lcd-dark: #22301a;
+        --lcd-dim: #5a6d4c;
+        --start: #1e9e57;
+        --stop: #d63a2f;
+        --lap: #1f6fd6;
+        --warn: #d63a2f;
+        --chip: #343b40;
+        --chip-on: #f2b705;
+        --shadow: 0 18px 40px rgba(20, 30, 36, .28), 0 4px 10px rgba(20, 30, 36, .2);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #101416;
+          --panel: #1a2024;
+          --panel-border: #2e383e;
+          --text: #e6ecef;
+          --muted: #93a3ab;
+          --accent: #4db8e8;
+          --shadow: 0 18px 40px rgba(0, 0, 0, .55), 0 4px 10px rgba(0, 0, 0, .4);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+      html, body { max-width: 100%; overflow-x: hidden; overflow-x: clip; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", system-ui, sans-serif;
+        line-height: 1.5;
+        touch-action: manipulation;
+      }
+      button { font: inherit; cursor: pointer; }
+      button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+      button:disabled { opacity: .38; cursor: default; }
+
+      .wrap {
+        width: 100%;
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 8px 6px 32px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+      }
+      @media (min-width: 920px) {
+        .wrap { grid-template-columns: minmax(0, 540px) minmax(0, 1fr); align-items: start; padding: 28px 16px 32px; }
+        .device { position: sticky; top: 20px; }
+      }
+      /* phone: the stopwatch fills the first screen; laps sit below the fold
+         and only appear once the page is scrolled up */
+      @media (max-width: 919px) {
+        .device {
+          min-height: calc(100vh - 8px);
+          min-height: calc(100dvh - 8px);
+        }
+      }
+
+      /* ---------- device body ---------- */
+      .device {
+        background: linear-gradient(165deg, #31383d 0%, var(--device) 45%, #1d2226 100%);
+        border: 1px solid var(--device-edge);
+        border-radius: 26px;
+        box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,.12);
+        color: var(--device-text);
+        padding: 11px 10px 13px;
+        min-width: 0;
+        -webkit-user-select: none;
+        user-select: none;
+        touch-action: manipulation;
+      }
+      .device input { -webkit-user-select: text; user-select: text; }
+      .device-top { margin-bottom: 9px; }
+      .mode-switch { display: flex; background: #171b1e; border-radius: 999px; padding: 3px; }
+      .mode-switch button {
+        flex: 1 1 0; min-width: 0; border: 0; background: transparent; color: var(--device-muted);
+        border-radius: 999px; padding: 7px 4px; font-size: 14px; font-weight: 700; white-space: nowrap;
+      }
+      .mode-switch button[aria-pressed="true"] { background: #e8ecee; color: #171b1e; }
+
+      /* ---------- LCD ---------- */
+      .lcd {
+        background: linear-gradient(180deg, #d6e7c2, var(--lcd) 55%, #bcd3a2);
+        border-radius: 14px;
+        border: 1px solid #10150c;
+        box-shadow: inset 0 2px 10px rgba(34, 48, 26, .45), inset 0 -1px 0 rgba(255,255,255,.35);
+        color: var(--lcd-dark);
+        /* generous inset so the digits never sit flush against the
+           frame: roughly one sub-digit of air on each side, and a
+           taller frame top and bottom */
+        padding: 20px 22px 16px;
+        min-width: 0;
+        overflow: hidden;
+        font-family: "DSEG7-Classic", ui-monospace, "SF Mono", Consolas, monospace;
+      }
+      .main-display {
+        position: relative;
+        text-align: center;
+        font-size: clamp(52px, 20.6vw, 128px);
+        font-size: min(calc((100vw - 92px) * .266), 128px);
+        line-height: 1.02;
+        max-width: 100%;
+        font-weight: 700;
+        letter-spacing: 0;
+        font-variant-numeric: tabular-nums;
+        text-shadow: 0 1px 0 rgba(255,255,255,.4);
+        white-space: nowrap;
+      }
+      .main-display.long { font-size: clamp(42px, 16.6vw, 104px); font-size: min(calc((100vw - 92px) * .215), 104px); }
+      .main-display.xlong { font-size: clamp(35px, 14vw, 88px); font-size: min(calc((100vw - 92px) * .181), 88px); }
+      /* unlit-segment ghost: every digit position shows a faint "8"
+         (all segments) behind the real value, like a real LCD */
+      .main-display .ghost {
+        position: absolute; inset: 0;
+        color: rgba(34, 48, 26, .12);
+        text-shadow: none;
+        pointer-events: none;
+      }
+      .main-display .main-value { position: relative; }
+      /* two values only (clock + sheet-converted frames), side by side
+         on one line: clock at the left, F at the right, with clear air
+         between them and around both. In DSEG the clock is 5.912em wide
+         and the reserved 000F block is 3.264em, so at
+         (100vw - 60px) * .092 (about 30px on an iPhone 12 Pro) the pair
+         takes ~275px of the ~314px inner LCD width, leaving a ~39px gap
+         between them instead of crowding or wrapping. The colour is
+         dropped a step below the main digits. */
+      .lcd-sub {
+        display: flex; flex-wrap: wrap; align-items: baseline;
+        column-gap: 16px; row-gap: 2px;
+        font-size: min(calc((100vw - 60px) * .092), 44px);
+        line-height: 1.12;
+        font-weight: 700; font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        color: rgba(34, 48, 26, .74);
+        border-top: 1px solid rgba(34,48,26,.3); padding-top: 10px; margin-top: 12px;
+      }
+      /* step the size down when the values grow (4-5 digit frames, or an
+         hours-long clock) so the pair always stays on one line with
+         air between them */
+      .lcd-sub.f4 { font-size: min(calc((100vw - 60px) * .084), 40px); }
+      .lcd-sub.f5 { font-size: min(calc((100vw - 60px) * .078), 37px); }
+      .lcd-sub.long-clock { font-size: min(calc((100vw - 60px) * .082), 39px); }
+      .lcd-sub.long-clock.f4 { font-size: min(calc((100vw - 60px) * .076), 36px); }
+      .lcd-sub.long-clock.f5 { font-size: min(calc((100vw - 60px) * .071), 33px); }
+      .lcd-sub #clock { flex: 0 0 auto; }
+      /* reserve a full 3-digit width for the frame count and right-align
+         the number inside it, so the F stays pinned to the right edge
+         from 0F to 999F and the digits only grow leftwards */
+      .lcd-sub #sheetFrames { flex: 0 0 auto; margin-left: auto; text-align: right; overflow: visible; }
+      .lcd-sub .f-num {
+        display: inline-block; width: 3ch; text-align: right;
+      }
+      /* sheet count sits small under the F, so it never pushes the F
+         away from the right edge */
+      .lcd-sub .drawings {
+        flex: 0 0 100%; text-align: right;
+        font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+        font-size: .42em; font-weight: 700; color: var(--lcd-dim);
+      }
+      .lcd.alarm { animation: alarmflash .45s steps(2, start) 6; }
+      @keyframes alarmflash { 50% { background: #e8b4a8; } }
+      @media (prefers-reduced-motion: reduce) { .lcd.alarm { animation: none; background: #e8b4a8; } }
+
+      .sec-bar { display: flex; gap: 2px; margin: 12px 2px 0; height: 11px; }
+      .sec-bar i { flex: 1; background: rgba(34,48,26,.10); border-radius: 2px; }
+      .sec-bar i.on { background: rgba(34,48,26,.38); }
+      .sec-bar .fill { background: rgba(34,48,26,.38); border-radius: 2px; height: 100%; }
+
+      /* ---------- fps ---------- */
+      .fps-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 11px; }
+      .fps-chips button {
+        min-width: 0;
+        border: 1px solid #454f55; background: var(--chip); color: var(--device-text);
+        border-radius: 12px; padding: 9px 2px; line-height: 1.1; font-weight: 700;
+        font-size: clamp(30px, 9.5vw, 46px);
+        font-size: clamp(30px, calc((100vw - 34px) * .105), 46px);
+        font-family: "DSEG7-Classic", ui-monospace, Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .fps-chips button[aria-pressed="true"] { background: var(--chip-on); border-color: var(--chip-on); color: #241c00; }
+      .preset-row button {
+        border: 1px solid #454f55; background: var(--chip); color: var(--device-text);
+        border-radius: 9px; padding: 5px 12px; font-size: 14px; font-weight: 700;
+      }
+
+      .cd-settings { display: none; }
+      .cd-settings.show { display: block; margin-top: 12px; }
+      .cd-inputs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .cd-inputs label { font-size: 13px; color: var(--device-muted); font-weight: 700; }
+      .cd-inputs input {
+        width: 84px; max-width: 100%; min-width: 0; background: #171b1e; border: 1px solid #454f55; border-radius: 9px;
+        color: var(--device-text); padding: 6px 10px; font-size: 17px; font-variant-numeric: tabular-nums;
+      }
+      .preset-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+
+      /* ---------- main controls ---------- */
+      .controls {
+        display: grid;
+        grid-template-columns: minmax(0, .85fr) minmax(0, 1.75fr) minmax(0, 1.15fr);
+        gap: 8px; margin-top: 11px;
+      }
+      .controls button {
+        min-width: 0; overflow: hidden;
+        border: 0; border-radius: 16px; padding: 15px 2px;
+        font-size: clamp(18px, 5.9vw, 32px);
+        font-size: clamp(18px, calc((100vw - 34px) * .065), 32px);
+        letter-spacing: .04em; white-space: nowrap;
+        font-weight: 800; color: #fff; min-height: 72px;
+        box-shadow: 0 4px 0 rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.35);
+      }
+      .controls button:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,.45); }
+      #startBtn { font-size: clamp(14px, 4.7vw, 26px); font-size: clamp(14px, calc((100vw - 34px) * .051), 26px); }
+      #lapBtn { background: linear-gradient(180deg, #2b82e6, var(--lap)); }
+      #startBtn { background: linear-gradient(180deg, #25b765, var(--start)); }
+      #startBtn.running { background: linear-gradient(180deg, #e04a3e, var(--stop)); }
+      #resetBtn { background: linear-gradient(180deg, #565f65, #3d4449); }
+      #resetBtn.arm { background: linear-gradient(180deg, #e04a3e, var(--stop)); }
+      #resetBtn.arm { font-size: clamp(17px, 5.4vw, 29px); font-size: clamp(17px, calc((100vw - 34px) * .059), 29px); }
+
+      .step-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 9px; }
+      .step-row button {
+        min-width: 0; overflow: hidden; white-space: nowrap;
+        border: 1px solid #454f55; background: var(--chip); color: var(--device-text);
+        border-radius: 10px; padding: 9px 2px; font-weight: 700;
+        font-size: clamp(13px, 4.3vw, 19px);
+        font-size: clamp(13px, calc((100vw - 34px) * .046), 19px);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .round-switch { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 9px; }
+      .round-switch button {
+        min-width: 0; overflow: hidden; white-space: nowrap;
+        border: 1px solid #454f55; background: var(--chip); color: var(--device-muted);
+        border-radius: 10px; padding: 9px 2px; font-weight: 700;
+        font-size: clamp(13px, 4.2vw, 19px);
+        font-size: clamp(13px, calc((100vw - 34px) * .045), 19px);
+      }
+      .round-switch button[aria-pressed="true"] { background: #e8ecee; color: #171b1e; border-color: #e8ecee; }
+
+      .toggles { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 11px; }
+      .toggles button {
+        min-width: 0; max-width: 100%; white-space: nowrap;
+        border: 1px solid #454f55; background: transparent; color: var(--device-muted);
+        border-radius: 999px; padding: 7px 9px; font-size: 12.5px; font-weight: 700;
+      }
+      .toggles button[aria-pressed="true"] { background: #e8ecee; color: #171b1e; border-color: #e8ecee; }
+
+      /* ---------- laps panel ---------- */
+      .panel {
+        background: var(--panel); border: 1px solid var(--panel-border);
+        border-radius: 20px; padding: 16px; min-width: 0;
+      }
+      .panel h2 { font-size: 17px; margin: 0; }
+      .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+      .lap-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+      .save-row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+      .save-row input {
+        flex: 1 1 180px; min-width: 0; border: 1px solid var(--panel-border); border-radius: 10px;
+        background: transparent; color: var(--text); padding: 8px 12px; font-size: 15px;
+      }
+      .btn {
+        border: 1px solid var(--panel-border); background: transparent; color: var(--text);
+        border-radius: 10px; padding: 8px 14px; font-size: 14px; font-weight: 700;
+      }
+      .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .btn.arm { background: var(--warn); border-color: var(--warn); color: #fff; }
+      .btn.danger { color: var(--warn); border-color: var(--warn); }
+      .btn.danger.arm { color: #fff; }
+      .panel-head .btn { padding: 5px 12px; font-size: 13px; white-space: nowrap; }
+      .panel-head-right { display: flex; align-items: center; gap: 10px; }
+      .export-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+      .export-row .btn { flex: 1 1 auto; }
+      .hint { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
+
+      .lap-head, .lap-row {
+        display: grid;
+        grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr) 32px;
+        gap: 8px; align-items: center;
+      }
+      .lap-head {
+        color: var(--muted); font-size: 11.5px; font-weight: 700; letter-spacing: .06em;
+        padding: 14px 4px 6px; border-bottom: 2px solid var(--panel-border);
+      }
+      .lap-row { padding: 9px 4px; border-bottom: 1px solid var(--panel-border); }
+      .lap-row .no { font-weight: 800; color: var(--muted); font-size: 18px; font-family: "DSEG7-Classic", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+      .lap-row .t { font-family: "DSEG7-Classic", ui-monospace, Consolas, monospace; font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; white-space: nowrap; }
+      .lap-row .f { display: block; font-family: inherit; font-size: 12.5px; color: var(--muted); font-weight: 400; }
+      .lap-row .memo {
+        grid-column: 2 / 5; border: 0; border-bottom: 1px dashed var(--panel-border);
+        background: transparent; color: var(--text); font-size: 14px; padding: 3px 2px; min-height: 1.8rem;
+        width: 100%;
+      }
+      .lap-row .del {
+        border: 0; background: transparent; color: var(--muted); font-size: 18px;
+        border-radius: 8px; padding: 2px 0;
+      }
+      .empty { color: var(--muted); text-align: center; padding: 26px 10px; font-size: 14px; }
+
+      .saved { margin-top: 22px; }
+      .saved h3 { font-size: 15px; margin: 0 0 4px; }
+      .saved-item {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        padding: 10px 4px; border-bottom: 1px solid var(--panel-border);
+      }
+      .saved-item .meta { flex: 1 1 160px; min-width: 0; }
+      .saved-item .name { font-weight: 700; overflow-wrap: anywhere; }
+      .saved-item .sub { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+      .saved-item .btn { padding: 5px 11px; font-size: 13px; }
+
+      .toast {
+        position: fixed; left: 50%; transform: translate(-50%, 16px);
+        bottom: calc(18px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        background: #171b1e; color: #fff; border-radius: 999px; padding: 9px 18px;
+        font-size: 14px; font-weight: 700; opacity: 0; pointer-events: none;
+        transition: opacity .2s, transform .2s; z-index: 10; max-width: 92vw; text-align: center;
+      }
+      .toast.show { opacity: 1; transform: translate(-50%, 0); }
+      @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <!-- ================= device ================= -->
+      <section class="device" aria-label="ストップウォッチ本体">
+        <div class="device-top">
+          <div class="mode-switch" role="group" aria-label="モード切替">
+            <button id="modeSw" aria-pressed="true">ストップウォッチ</button>
+            <button id="modeCd" aria-pressed="false">カウントダウン</button>
+          </div>
+        </div>
+
+        <div class="lcd" id="lcd">
+          <div class="main-display" id="mainDisplay" role="timer" aria-label="秒とコマ"><span class="ghost" id="mainGhost" aria-hidden="true">88:88</span><span class="main-value" id="mainValue">00:00</span></div>
+          <div class="sec-bar" id="secBar" aria-hidden="true"></div>
+          <div class="lcd-sub" id="lcdSub">
+            <span id="clock">00:00.000</span>
+            <span id="sheetFrames"><span class="f-num">0</span>F</span>
+            <span id="drawings" class="drawings" hidden></span>
+          </div>
+        </div>
+
+        <div class="fps-chips" id="fpsChips" role="group" aria-label="フレームレート"></div>
+
+        <div class="cd-settings" id="cdSettings">
+          <div class="cd-inputs">
+            <label for="cdSec">秒</label>
+            <input id="cdSec" type="number" inputmode="numeric" min="0" max="3599" value="10" aria-label="カウントダウン秒" />
+            <label for="cdFrame">コマ</label>
+            <input id="cdFrame" type="number" inputmode="numeric" min="0" max="239" value="0" aria-label="カウントダウンコマ" />
+          </div>
+          <div class="preset-row" id="cdPresets"></div>
+        </div>
+
+        <div class="controls">
+          <button id="lapBtn" aria-label="ラップ">LAP</button>
+          <button id="startBtn" aria-label="スタート／ストップ">START / STOP</button>
+          <button id="resetBtn" aria-label="リセット"><span id="resetLabel">RESET</span></button>
+        </div>
+
+        <div class="step-row" role="group" aria-label="コマ送り（停止中）">
+          <button data-step="-1000">−1秒</button>
+          <button data-step="-frame">−1コマ</button>
+          <button data-step="frame">＋1コマ</button>
+          <button data-step="1000">＋1秒</button>
+        </div>
+
+        <div class="round-switch" id="roundSwitch" role="group" aria-label="コマ打ち換算">
+          <button data-round="1" aria-pressed="true">そのまま</button>
+          <button data-round="2" aria-pressed="false">2コマ</button>
+          <button data-round="3" aria-pressed="false">3コマ</button>
+          <button data-round="4" aria-pressed="false">4コマ</button>
+        </div>
+
+        <div class="toggles">
+          <button id="soundBtn" aria-pressed="false">音：切</button>
+          <button id="vibeBtn" aria-pressed="false">バイブ：切</button>
+        </div>
+      </section>
+
+      <!-- ================= laps ================= -->
+      <section class="panel" aria-label="ラップ記録">
+        <div class="panel-head">
+          <h2>ラップ記録</h2>
+          <span class="panel-head-right">
+            <span class="lap-count" id="lapCount">0 件</span>
+            <button class="btn danger" id="clearLapsBtn" disabled>ラップ全消し</button>
+          </span>
+        </div>
+
+        <div class="save-row">
+          <input id="sessionName" type="text" placeholder="セッション名（例：CUT 12 台詞）" aria-label="セッション名" />
+          <button class="btn primary" id="saveSessionBtn">ラップを保存</button>
+        </div>
+        <div class="export-row">
+          <button class="btn" data-export="csv">CSV書き出し</button>
+          <button class="btn" data-export="txt">テキスト書き出し</button>
+          <button class="btn" data-export="json">JSON書き出し</button>
+          <button class="btn" id="copyBtn">コピー</button>
+        </div>
+
+        <div class="lap-head" aria-hidden="true">
+          <span>No.</span><span>ラップ（区間）</span><span>累計</span><span></span>
+        </div>
+        <div id="lapList"></div>
+        <div class="empty" id="lapEmpty">LAPを押すと記録されます。</div>
+
+        <div class="saved">
+          <h3>保存済みセッション</h3>
+          <div id="savedList"></div>
+          <div class="empty" id="savedEmpty">まだ保存されたセッションはありません。</div>
+        </div>
+      </section>
+    </main>
+    <div class="toast" id="toast" role="status"></div>
+
+    <script>
+      "use strict";
+      var $ = function (id) { return document.getElementById(id); };
+
+      /* ---------------- state ---------------- */
+      var FPS_PRESETS = [24, 30, 60];
+      var state = {
+        mode: "sw",
+        fps: 24,
+        rounding: 1,
+        running: false,
+        startStamp: 0,
+        swElapsed: 0,
+        cdElapsed: 0,
+        cdDuration: 10000,
+        laps: [],
+        sessions: [],
+        sound: 0,
+        vibe: false,
+        lastWholeSec: -1,
+        lastFrameTotal: -1,
+        resetArmed: false,
+        resetTimer: null,
+        clearArmed: false,
+        clearTimer: null
+      };
+
+      function elapsedMs() {
+        var base = state.mode === "sw" ? state.swElapsed : state.cdElapsed;
+        if (!state.running) return base;
+        var now = base + (performance.now() - state.startStamp);
+        if (state.mode === "cd") now = Math.min(now, state.cdDuration);
+        return now;
+      }
+      function setElapsed(ms) {
+        ms = Math.max(0, ms);
+        if (state.mode === "cd") ms = Math.min(ms, state.cdDuration);
+        if (state.mode === "sw") state.swElapsed = ms; else state.cdElapsed = ms;
+        state.lastWholeSec = Math.floor(ms / 1000);
+        state.lastFrameTotal = totalFrames(ms);
+      }
+      function displayMs() {
+        var e = elapsedMs();
+        return state.mode === "cd" ? Math.max(0, state.cdDuration - e) : e;
+      }
+
+      /* ---------------- formatting ---------------- */
+      function totalFrames(ms) { return Math.floor(ms * state.fps / 1000); }
+      function framePad() { return state.fps > 99 ? 3 : 2; }
+      function pad(n, w) { var s = String(n); while (s.length < w) s = "0" + s; return s; }
+      function secFrame(ms) {
+        var sec = Math.floor(ms / 1000);
+        var f = Math.floor((ms % 1000) * state.fps / 1000);
+        return pad(sec, 2) + ":" + pad(f, framePad());
+      }
+      function clock(ms) {
+        var totalSec = Math.floor(ms / 1000);
+        var m = Math.floor(totalSec / 60), s = totalSec % 60;
+        var milli = Math.floor(ms % 1000);
+        var h = Math.floor(m / 60);
+        if (h > 0) return h + ":" + pad(m % 60, 2) + ":" + pad(s, 2) + "." + pad(milli, 3);
+        return pad(m, 2) + ":" + pad(s, 2) + "." + pad(milli, 3);
+      }
+      function sheetFrames(ms) {
+        var f = totalFrames(ms);
+        if (state.rounding <= 1) return f;
+        return Math.ceil(f / state.rounding) * state.rounding;
+      }
+      function drawings(ms) {
+        if (state.rounding <= 1) return null;
+        return Math.ceil(totalFrames(ms) / state.rounding);
+      }
+      function fpsLabel(fps) { return (Math.round(fps * 1000) / 1000).toString(); }
+
+      /* ---------------- sound / vibration ---------------- */
+      var audioCtx = null;
+      function beep(freq, dur, gainVal, delay) {
+        if (!audioCtx) return;
+        var t = audioCtx.currentTime + (delay || 0);
+        var osc = audioCtx.createOscillator();
+        var g = audioCtx.createGain();
+        osc.type = "square";
+        osc.frequency.value = freq;
+        g.gain.setValueAtTime(gainVal || 0.08, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(t); osc.stop(t + dur + 0.02);
+      }
+      function ensureAudio() {
+        if (!audioCtx) {
+          var AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+      }
+      /* Vibration only exists on some browsers (Android Chrome etc.);
+         iPhone Safari has no navigator.vibrate at all, and desktop
+         browsers expose it with no motor behind it. Only offer the
+         button where a touch device can actually buzz. */
+      var vibeSupported = typeof navigator.vibrate === "function" &&
+        window.matchMedia("(pointer: coarse)").matches;
+      function vibrate(pattern) {
+        if (state.vibe && vibeSupported) navigator.vibrate(pattern);
+      }
+
+      /* ---------------- toast ---------------- */
+      var toastTimer = null;
+      function toast(msg) {
+        var el = $("toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { el.classList.remove("show"); }, 2400);
+      }
+
+      /* ---------------- rendering ---------------- */
+      var secBar = $("secBar");
+      function buildSecBar() {
+        secBar.innerHTML = "";
+        var n = Math.round(state.fps);
+        if (n >= 2 && n <= 60) {
+          for (var i = 0; i < n; i++) secBar.appendChild(document.createElement("i"));
+        } else {
+          var fill = document.createElement("div");
+          fill.className = "fill";
+          fill.id = "secFill";
+          secBar.appendChild(fill);
+        }
+      }
+      function render() {
+        var ms = displayMs();
+        var mainText = secFrame(ms);
+        var mainEl = $("mainDisplay");
+        $("mainValue").textContent = mainText;
+        /* faint all-segments "8" behind every digit position */
+        $("mainGhost").textContent = mainText.replace(/[0-9]/g, "8");
+        mainEl.className = "main-display" + (mainText.length > 6 ? " xlong" : mainText.length > 5 ? " long" : "");
+        var clockText = clock(ms);
+        $("clock").textContent = clockText;
+        var sf = sheetFrames(ms);
+        $("sheetFrames").innerHTML = '<span class="f-num">' + sf + "</span>F";
+        var d = drawings(ms);
+        var drawingsEl = $("drawings");
+        if (d !== null) {
+          drawingsEl.textContent = "（" + d + "枚）";
+          drawingsEl.hidden = false;
+        } else {
+          drawingsEl.textContent = "";
+          drawingsEl.hidden = true;
+        }
+        var sub = $("lcdSub");
+        var digits = String(sf).length;
+        sub.classList.toggle("f4", digits === 4);
+        sub.classList.toggle("f5", digits >= 5);
+        sub.classList.toggle("long-clock", clockText.length > 9);
+        $("startBtn").classList.toggle("running", state.running);
+        $("lapBtn").disabled = state.mode === "cd";
+        document.querySelectorAll(".step-row button").forEach(function (b) {
+          b.disabled = state.running;
+        });
+        var frac = (ms % 1000) / 1000;
+        var segs = secBar.querySelectorAll("i");
+        if (segs.length) {
+          var lit = Math.floor(frac * segs.length) + (ms > 0 ? 1 : 0);
+          segs.forEach(function (seg, i) { seg.classList.toggle("on", i < lit); });
+        } else {
+          var fill = $("secFill");
+          if (fill) fill.style.width = (frac * 100) + "%";
+        }
+      }
+
+      function lapRows(laps, fps, rounding) {
+        var keepFps = state.fps, keepRound = state.rounding;
+        if (fps) state.fps = fps;
+        if (rounding) state.rounding = rounding;
+        var rows = [], prev = 0;
+        laps.forEach(function (lap, i) {
+          var interval = lap.splitMs - prev;
+          rows.push({
+            no: i + 1,
+            lapMs: interval,
+            lapSF: secFrame(interval),
+            lapF: totalFrames(interval),
+            lapSec: interval / 1000,
+            splitMs: lap.splitMs,
+            splitSF: secFrame(lap.splitMs),
+            splitF: totalFrames(lap.splitMs),
+            splitSec: lap.splitMs / 1000,
+            sheetF: sheetFrames(interval),
+            memo: lap.memo || ""
+          });
+          prev = lap.splitMs;
+        });
+        state.fps = keepFps; state.rounding = keepRound;
+        return rows;
+      }
+
+      function renderLaps() {
+        var list = $("lapList");
+        list.innerHTML = "";
+        var rows = lapRows(state.laps);
+        $("lapEmpty").style.display = rows.length ? "none" : "block";
+        $("lapCount").textContent = rows.length + " 件";
+        $("clearLapsBtn").disabled = rows.length === 0;
+        if (rows.length === 0) disarmClearLaps();
+        rows.forEach(function (r) {
+          var div = document.createElement("div");
+          div.className = "lap-row";
+          var sheetNote = state.rounding > 1 ? "／シート " + r.sheetF + "F" : "";
+          div.innerHTML =
+            '<span class="no">' + r.no + '</span>' +
+            '<span class="t">' + r.lapSF + '<span class="f">' + r.lapF + ' F' + sheetNote + '</span></span>' +
+            '<span class="t">' + r.splitSF + '<span class="f">' + r.splitF + ' F・' + clock(r.splitMs) + '</span></span>' +
+            '<button class="del" data-del="' + (r.no - 1) + '" aria-label="ラップ' + r.no + 'を削除">×</button>' +
+            '<input class="memo" data-memo="' + (r.no - 1) + '" type="text" placeholder="メモ（カット名・台詞など）" aria-label="ラップ' + r.no + 'のメモ" />';
+          div.querySelector(".memo").value = r.memo;
+          list.appendChild(div);
+        });
+      }
+
+      function secFrameWith(ms, fps) {
+        var keep = state.fps; state.fps = fps;
+        var out = secFrame(ms); state.fps = keep;
+        return out;
+      }
+      function renderSaved() {
+        var list = $("savedList");
+        list.innerHTML = "";
+        $("savedEmpty").style.display = state.sessions.length ? "none" : "block";
+        state.sessions.forEach(function (s, idx) {
+          var total = s.laps.length ? s.laps[s.laps.length - 1].splitMs : 0;
+          var div = document.createElement("div");
+          div.className = "saved-item";
+          div.innerHTML =
+            '<div class="meta"><div class="name"></div>' +
+            '<div class="sub">' + s.savedAt + "・" + fpsLabel(s.fps) + "fps・" +
+            (s.rounding > 1 ? s.rounding + "コマ打ち・" : "") +
+            s.laps.length + "ラップ・合計 " + secFrameWith(total, s.fps) + "</div></div>" +
+            '<button class="btn" data-load="' + idx + '">読み込む</button>' +
+            '<button class="btn" data-scsv="' + idx + '">CSV</button>' +
+            '<button class="btn" data-sdel="' + idx + '">削除</button>';
+          div.querySelector(".name").textContent = s.name;
+          list.appendChild(div);
+        });
+      }
+
+      /* ---------------- timer loop ---------------- */
+      var rafId = null;
+      function tick() {
+        if (!state.running) return;
+        var e = elapsedMs();
+        var wholeSec = Math.floor(e / 1000);
+        if (wholeSec !== state.lastWholeSec) {
+          state.lastWholeSec = wholeSec;
+          if (state.sound === 1 && wholeSec > 0) beep(880, 0.08, 0.09);
+          if (wholeSec > 0) vibrate(50);
+        }
+        var ft = totalFrames(e);
+        if (ft !== state.lastFrameTotal) {
+          state.lastFrameTotal = ft;
+          if (state.sound === 2) beep(1320, 0.025, 0.035);
+        }
+        if (state.mode === "cd" && e >= state.cdDuration) {
+          finishCountdown();
+          return;
+        }
+        render();
+        rafId = requestAnimationFrame(tick);
+      }
+      function finishCountdown() {
+        state.running = false;
+        state.cdElapsed = state.cdDuration;
+        cancelAnimationFrame(rafId);
+        ensureAudio();
+        beep(880, 0.16, 0.12, 0);
+        beep(880, 0.16, 0.12, 0.22);
+        beep(1320, 0.3, 0.12, 0.44);
+        if (vibeSupported) navigator.vibrate([120, 60, 120, 60, 240]);
+        var lcd = $("lcd");
+        lcd.classList.remove("alarm");
+        void lcd.offsetWidth;
+        lcd.classList.add("alarm");
+        render();
+        toast("カウントダウン終了");
+      }
+
+      /* ---------------- controls ---------------- */
+      function toggleStart() {
+        ensureAudio();
+        if (state.running) {
+          var e = elapsedMs();
+          state.running = false;
+          cancelAnimationFrame(rafId);
+          setElapsed(e);
+        } else {
+          if (state.mode === "cd" && state.cdElapsed >= state.cdDuration) state.cdElapsed = 0;
+          state.running = true;
+          state.startStamp = performance.now();
+          state.lastWholeSec = Math.floor(elapsedMs() / 1000);
+          state.lastFrameTotal = totalFrames(elapsedMs());
+          rafId = requestAnimationFrame(tick);
+        }
+        disarmReset();
+        render();
+      }
+      function addLap() {
+        if (state.mode !== "sw") return;
+        var e = elapsedMs();
+        if (e <= 0) { toast("まだ計測が始まっていません"); return; }
+        var last = state.laps.length ? state.laps[state.laps.length - 1].splitMs : 0;
+        if (e - last < 1) { toast("同じ時刻のラップは記録できません"); return; }
+        state.laps.push({ splitMs: e, memo: "" });
+        disarmClearLaps();
+        renderLaps();
+        if (state.sound > 0) { ensureAudio(); beep(1560, 0.05, 0.06); }
+        vibrate(30);
+        /* no auto-scroll: the lap panel stays below the fold until the user scrolls */
+      }
+      function disarmReset() {
+        state.resetArmed = false;
+        clearTimeout(state.resetTimer);
+        $("resetBtn").classList.remove("arm");
+        $("resetLabel").textContent = "RESET";
+      }
+      function doReset() {
+        if (state.mode === "sw" && state.laps.length > 0 && !state.resetArmed) {
+          state.resetArmed = true;
+          $("resetBtn").classList.add("arm");
+          $("resetLabel").textContent = "SURE?";
+          toast("ラップも消えます。もう一度押すと消去します");
+          state.resetTimer = setTimeout(disarmReset, 3000);
+          return;
+        }
+        state.running = false;
+        cancelAnimationFrame(rafId);
+        if (state.mode === "sw") { state.swElapsed = 0; state.laps = []; renderLaps(); }
+        else state.cdElapsed = 0;
+        setElapsed(0);
+        disarmReset();
+        render();
+      }
+
+      $("startBtn").addEventListener("click", toggleStart);
+      $("lapBtn").addEventListener("click", addLap);
+      $("resetBtn").addEventListener("click", doReset);
+
+      document.querySelectorAll(".step-row button").forEach(function (b) {
+        b.addEventListener("click", function () {
+          if (state.running) return;
+          var step = b.getAttribute("data-step");
+          var delta = step === "frame" ? 1000 / state.fps
+                    : step === "-frame" ? -1000 / state.fps
+                    : parseInt(step, 10);
+          setElapsed(elapsedMs() + delta);
+          render();
+        });
+      });
+
+      function setMode(mode) {
+        if (state.mode === mode) return;
+        if (state.running) toggleStart();
+        state.mode = mode;
+        $("modeSw").setAttribute("aria-pressed", mode === "sw" ? "true" : "false");
+        $("modeCd").setAttribute("aria-pressed", mode === "cd" ? "true" : "false");
+        $("cdSettings").classList.toggle("show", mode === "cd");
+        setElapsed(elapsedMs());
+        render();
+      }
+      $("modeSw").addEventListener("click", function () { setMode("sw"); });
+      $("modeCd").addEventListener("click", function () { setMode("cd"); });
+
+      /* fps */
+      var fpsChips = $("fpsChips");
+      FPS_PRESETS.forEach(function (fps) {
+        var b = document.createElement("button");
+        b.textContent = fpsLabel(fps);
+        b.setAttribute("aria-label", fpsLabel(fps) + " fps");
+        b.setAttribute("data-fps", fps);
+        b.setAttribute("aria-pressed", fps === state.fps ? "true" : "false");
+        b.addEventListener("click", function () { setFps(fps); });
+        fpsChips.appendChild(b);
+      });
+      function setFps(fps) {
+        if (!(fps >= 1 && fps <= 240)) { toast("フレームレートは1〜240fpsで入力してください"); return; }
+        state.fps = fps;
+        fpsChips.querySelectorAll("button").forEach(function (b) {
+          b.setAttribute("aria-pressed", parseFloat(b.getAttribute("data-fps")) === fps ? "true" : "false");
+        });
+        buildSecBar();
+        render();
+        renderLaps();
+      }
+      /* rounding */
+      $("roundSwitch").querySelectorAll("button").forEach(function (b) {
+        b.addEventListener("click", function () {
+          state.rounding = parseInt(b.getAttribute("data-round"), 10);
+          $("roundSwitch").querySelectorAll("button").forEach(function (x) {
+            x.setAttribute("aria-pressed", x === b ? "true" : "false");
+          });
+          render();
+          renderLaps();
+        });
+      });
+
+      /* countdown settings */
+      function syncCdDuration() {
+        var sec = Math.max(0, parseInt($("cdSec").value, 10) || 0);
+        var fr = Math.max(0, parseInt($("cdFrame").value, 10) || 0);
+        state.cdDuration = sec * 1000 + fr * 1000 / state.fps;
+        if (state.cdDuration <= 0) state.cdDuration = 1000;
+        if (state.cdElapsed > state.cdDuration) state.cdElapsed = state.cdDuration;
+        if (state.mode === "cd") render();
+      }
+      $("cdSec").addEventListener("change", syncCdDuration);
+      $("cdFrame").addEventListener("change", syncCdDuration);
+      [3, 5, 10, 30, 60].forEach(function (sec) {
+        var b = document.createElement("button");
+        b.textContent = sec + "秒";
+        b.addEventListener("click", function () {
+          $("cdSec").value = sec;
+          $("cdFrame").value = 0;
+          if (state.running && state.mode === "cd") toggleStart();
+          state.cdElapsed = 0;
+          syncCdDuration();
+          render();
+        });
+        $("cdPresets").appendChild(b);
+      });
+
+      /* toggles */
+      $("soundBtn").addEventListener("click", function () {
+        state.sound = (state.sound + 1) % 3;
+        var labels = ["音：切", "音：1秒ごと", "音：1コマごと"];
+        this.textContent = labels[state.sound];
+        this.setAttribute("aria-pressed", state.sound > 0 ? "true" : "false");
+        if (state.sound > 0) { ensureAudio(); beep(880, 0.08, 0.09); }
+      });
+      if (!vibeSupported) {
+        /* no working vibration here (e.g. iPhone Safari): don't show
+           a button that does nothing */
+        $("vibeBtn").remove();
+      } else {
+        $("vibeBtn").addEventListener("click", function () {
+          state.vibe = !state.vibe;
+          this.textContent = "バイブ：" + (state.vibe ? "入（1秒ごと）" : "切");
+          this.setAttribute("aria-pressed", state.vibe ? "true" : "false");
+          /* buzz right away in the tap handler so switching it on is
+             felt at once; switching off cancels any running pattern */
+          if (state.vibe) navigator.vibrate([60, 40, 60]);
+          else navigator.vibrate(0);
+        });
+      }
+
+      /* keyboard */
+      document.addEventListener("keydown", function (ev) {
+        var tag = (ev.target.tagName || "").toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select") return;
+        if (ev.code === "Space") { ev.preventDefault(); toggleStart(); }
+        else if (ev.key === "l" || ev.key === "L") addLap();
+        else if (ev.key === "r" || ev.key === "R") doReset();
+        else if ((ev.key === "ArrowRight" || ev.key === "ArrowLeft") && !state.running) {
+          ev.preventDefault();
+          setElapsed(elapsedMs() + (ev.key === "ArrowRight" ? 1 : -1) * 1000 / state.fps);
+          render();
+        }
+      });
+
+      /* clear all laps (timer keeps running) */
+      function disarmClearLaps() {
+        state.clearArmed = false;
+        clearTimeout(state.clearTimer);
+        var btn = $("clearLapsBtn");
+        btn.classList.remove("arm");
+        btn.textContent = "ラップ全消し";
+      }
+      $("clearLapsBtn").addEventListener("click", function () {
+        if (!state.laps.length) return;
+        if (!state.clearArmed) {
+          state.clearArmed = true;
+          this.classList.add("arm");
+          this.textContent = "もう一度で全消し";
+          toast("ラップ" + state.laps.length + "件をすべて消します。もう一度押してください");
+          state.clearTimer = setTimeout(disarmClearLaps, 3000);
+          return;
+        }
+        var n = state.laps.length;
+        state.laps = [];
+        disarmClearLaps();
+        renderLaps();
+        toast("ラップ" + n + "件をすべて消しました（計測はそのままです）");
+      });
+
+      /* lap list events */
+      $("lapList").addEventListener("click", function (ev) {
+        var del = ev.target.getAttribute("data-del");
+        if (del !== null && del !== undefined) {
+          state.laps.splice(parseInt(del, 10), 1);
+          renderLaps();
+          toast("ラップを削除しました（区間は再計算されます）");
+        }
+      });
+      $("lapList").addEventListener("input", function (ev) {
+        var idx = ev.target.getAttribute("data-memo");
+        if (idx !== null && idx !== undefined && state.laps[parseInt(idx, 10)]) {
+          state.laps[parseInt(idx, 10)].memo = ev.target.value;
+        }
+      });
+
+      /* ---------------- save / export ---------------- */
+      function nowStamp() {
+        var d = new Date();
+        return d.getFullYear() + "-" + pad(d.getMonth() + 1, 2) + "-" + pad(d.getDate(), 2) +
+               " " + pad(d.getHours(), 2) + ":" + pad(d.getMinutes(), 2);
+      }
+      function fileStamp() {
+        var d = new Date();
+        return d.getFullYear() + pad(d.getMonth() + 1, 2) + pad(d.getDate(), 2) + "_" +
+               pad(d.getHours(), 2) + pad(d.getMinutes(), 2) + pad(d.getSeconds(), 2);
+      }
+      function currentSession() {
+        var laps = state.laps.slice();
+        if (!laps.length && state.mode === "sw" && elapsedMs() > 0) {
+          laps = [{ splitMs: elapsedMs(), memo: "" }];
+        }
+        return {
+          name: $("sessionName").value.trim() || "アニメ用ストップウォッチ",
+          fps: state.fps,
+          rounding: state.rounding,
+          laps: laps.map(function (l) { return { splitMs: l.splitMs, memo: l.memo || "" }; }),
+          savedAt: nowStamp()
+        };
+      }
+      $("saveSessionBtn").addEventListener("click", function () {
+        var s = currentSession();
+        if (!s.laps.length) { toast("保存するラップがありません"); return; }
+        if (!$("sessionName").value.trim()) s.name = "セッション " + s.savedAt;
+        state.sessions.unshift(s);
+        renderSaved();
+        toast("「" + s.name + "」を保存しました");
+      });
+
+      function csvEscape(v) {
+        var s = String(v);
+        return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      }
+      function buildCsv(s) {
+        var rows = lapRows(s.laps, s.fps, s.rounding);
+        var lines = [
+          ["セッション", s.name].map(csvEscape).join(","),
+          ["保存日時", s.savedAt].map(csvEscape).join(","),
+          ["フレームレート(fps)", fpsLabel(s.fps)].map(csvEscape).join(","),
+          ["コマ打ち換算", s.rounding > 1 ? s.rounding + "コマ打ち" : "そのまま"].map(csvEscape).join(","),
+          "",
+          ["No.", "ラップ(秒:コマ)", "ラップ(コマ数)", "ラップ(秒)", "シート換算(コマ数)",
+           "累計(秒:コマ)", "累計(コマ数)", "累計(秒)", "メモ"].join(",")
+        ];
+        rows.forEach(function (r) {
+          lines.push([r.no, r.lapSF, r.lapF, r.lapSec.toFixed(3), r.sheetF,
+                      r.splitSF, r.splitF, r.splitSec.toFixed(3), r.memo].map(csvEscape).join(","));
+        });
+        return "\uFEFF" + lines.join("\r\n") + "\r\n";
+      }
+      function buildTxt(s) {
+        var rows = lapRows(s.laps, s.fps, s.rounding);
+        var lines = [
+          s.name,
+          "保存日時: " + s.savedAt + " / " + fpsLabel(s.fps) + "fps" +
+            (s.rounding > 1 ? " / " + s.rounding + "コマ打ち換算" : ""),
+          ""
+        ];
+        rows.forEach(function (r) {
+          lines.push(
+            r.no + ". ラップ " + r.lapSF + " (" + r.lapF + "F" +
+            (s.rounding > 1 ? "／シート" + r.sheetF + "F" : "") + ")" +
+            "  累計 " + r.splitSF + " (" + r.splitF + "F)" +
+            (r.memo ? "  " + r.memo : "")
+          );
+        });
+        if (rows.length) {
+          var last = rows[rows.length - 1];
+          lines.push("", "合計 " + last.splitSF + " (" + last.splitF + "F / " + last.splitSec.toFixed(3) + "秒)");
+        }
+        return lines.join("\n") + "\n";
+      }
+      function buildJson(s) {
+        var rows = lapRows(s.laps, s.fps, s.rounding);
+        return JSON.stringify({
+          name: s.name,
+          savedAt: s.savedAt,
+          fps: s.fps,
+          rounding: s.rounding,
+          laps: rows.map(function (r) {
+            return {
+              no: r.no,
+              lap: { secFrame: r.lapSF, frames: r.lapF, seconds: +r.lapSec.toFixed(3), sheetFrames: r.sheetF },
+              cumulative: { secFrame: r.splitSF, frames: r.splitF, seconds: +r.splitSec.toFixed(3) },
+              memo: r.memo
+            };
+          })
+        }, null, 2) + "\n";
+      }
+      function download(filename, content, type) {
+        var blob = new Blob([content], { type: type });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      }
+      function safeName(name) {
+        return name.replace(/[\\/:*?"<>|]/g, "_").slice(0, 40) || "stopwatch";
+      }
+      function exportSession(s, kind) {
+        if (!s.laps.length) { toast("書き出すラップがありません"); return; }
+        var base = safeName(s.name) + "_" + fileStamp();
+        if (kind === "csv") download(base + ".csv", buildCsv(s), "text/csv;charset=utf-8");
+        else if (kind === "txt") download(base + ".txt", buildTxt(s), "text/plain;charset=utf-8");
+        else download(base + ".json", buildJson(s), "application/json;charset=utf-8");
+        toast("ファイルに書き出しました");
+      }
+      document.querySelectorAll("[data-export]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          exportSession(currentSession(), b.getAttribute("data-export"));
+        });
+      });
+      $("copyBtn").addEventListener("click", function () {
+        var s = currentSession();
+        if (!s.laps.length) { toast("コピーするラップがありません"); return; }
+        var rows = lapRows(s.laps, s.fps, s.rounding);
+        var text = rows.map(function (r) {
+          return [r.no, r.lapSF, r.lapF + "F", r.splitSF, r.splitF + "F", r.memo].join("\t");
+        }).join("\n");
+        function done() { toast("ラップをコピーしました（表に貼れます）"); }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(function () { fallbackCopy(text); done(); });
+        } else { fallbackCopy(text); done(); }
+      });
+      function fallbackCopy(text) {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); } catch (e) {}
+        ta.remove();
+      }
+
+      /* saved session actions */
+      $("savedList").addEventListener("click", function (ev) {
+        var load = ev.target.getAttribute("data-load");
+        var scsv = ev.target.getAttribute("data-scsv");
+        var sdel = ev.target.getAttribute("data-sdel");
+        if (scsv !== null && scsv !== undefined) {
+          exportSession(state.sessions[parseInt(scsv, 10)], "csv");
+        } else if (sdel !== null && sdel !== undefined) {
+          var removed = state.sessions.splice(parseInt(sdel, 10), 1)[0];
+          renderSaved();
+          toast("「" + removed.name + "」を削除しました");
+        } else if (load !== null && load !== undefined) {
+          if (ev.target.getAttribute("data-armed") !== "1" && state.laps.length) {
+            ev.target.setAttribute("data-armed", "1");
+            ev.target.textContent = "今の記録を置き換える？";
+            ev.target.classList.add("arm");
+            var btn = ev.target;
+            setTimeout(function () {
+              if (btn.isConnected) {
+                btn.removeAttribute("data-armed");
+                btn.textContent = "読み込む";
+                btn.classList.remove("arm");
+              }
+            }, 3000);
+            return;
+          }
+          var s = state.sessions[parseInt(load, 10)];
+          if (state.running) toggleStart();
+          setMode("sw");
+          setFps(s.fps);
+          state.rounding = s.rounding;
+          $("roundSwitch").querySelectorAll("button").forEach(function (x) {
+            x.setAttribute("aria-pressed",
+              parseInt(x.getAttribute("data-round"), 10) === s.rounding ? "true" : "false");
+          });
+          state.laps = s.laps.map(function (l) { return { splitMs: l.splitMs, memo: l.memo }; });
+          state.swElapsed = state.laps.length ? state.laps[state.laps.length - 1].splitMs : 0;
+          $("sessionName").value = s.name;
+          setElapsed(state.swElapsed);
+          render();
+          renderLaps();
+          toast("「" + s.name + "」を読み込みました");
+        }
+      });
+
+      /* ---------------- suppress accidental zoom ----------------
+         Double-tapping a non-button area (and pinch gestures) must not
+         enlarge the stopwatch; buttons/inputs keep their normal taps. */
+      document.addEventListener("gesturestart", function (ev) { ev.preventDefault(); }, { passive: false });
+      var lastTapEnd = 0;
+      document.addEventListener("touchend", function (ev) {
+        var t = ev.target;
+        var interactive = t && t.closest && t.closest("button, input, textarea, select, a, label");
+        var now = Date.now();
+        if (!interactive && now - lastTapEnd < 350) ev.preventDefault();
+        lastTapEnd = now;
+      }, { passive: false });
+
+      /* ---------------- init ---------------- */
+      buildSecBar();
+      syncCdDuration();
+      render();
+      renderLaps();
+      renderSaved();
+    </script>
+  </body>
+</html>
